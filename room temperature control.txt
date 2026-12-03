@@ -1,0 +1,194 @@
+
+#include <WiFi.h>
+#include <DHT.h>
+
+// Wi-Fi Access Point
+const char* ssid = "ESP32_Serial";
+const char* password = "12345678";
+
+// TCP Server
+WiFiServer server(23);
+WiFiClient client;
+
+// DHT11 Sensor
+#define DHT_PIN 34
+#define DHT_TYPE DHT11
+DHT dht(DHT_PIN, DHT_TYPE);
+
+// Output Pins
+#define GREEN_LED 25
+#define RED_LED 26
+#define BUZZER 27
+#define FAN_RELAY 18
+
+// Temperature threshold
+#define TEMP_LIMIT 35.0
+
+// Set to 1 if your relay module is active-LOW.
+// Set to 0 if your relay module is active-HIGH.
+#define RELAY_ACTIVE_LOW 0
+
+String receivedText = "";
+
+float temperature = 0;
+bool isHot = false;
+bool previousHot = false;
+bool sensorValid = false;
+
+unsigned long previousReadTime = 0;
+const unsigned long readInterval = 2000;
+
+// Control relay
+void setFan(bool turnOn) {
+  if (RELAY_ACTIVE_LOW) {
+    digitalWrite(FAN_RELAY, turnOn ? LOW : HIGH);
+  } else {
+    digitalWrite(FAN_RELAY, turnOn ? HIGH : LOW);
+  }
+}
+
+// Send message to mobile app
+void sendMessage(String message) {
+  if (client && client.connected()) {
+    client.println(message);
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  // Configure output pins
+  pinMode(GREEN_LED, OUTPUT);
+  pinMode(RED_LED, OUTPUT);
+  pinMode(BUZZER, OUTPUT);
+  pinMode(FAN_RELAY, OUTPUT);
+
+  // Initial output states
+  digitalWrite(GREEN_LED, LOW);
+  digitalWrite(RED_LED, LOW);
+  digitalWrite(BUZZER, LOW);
+  setFan(false);
+
+  // Start DHT11
+  dht.begin();
+
+  // Start Wi-Fi Access Point
+  WiFi.softAP(ssid, password);
+
+  Serial.println("Baby Room Controller Started");
+  Serial.print("IP Address: ");
+  Serial.println(WiFi.softAPIP());
+
+  // Start TCP server
+  server.begin();
+  Serial.println("TCP Server Started");
+}
+
+void loop() {
+
+  // Connect mobile app
+  if (!client || !client.connected()) {
+    WiFiClient newClient = server.available();
+
+    if (newClient) {
+      client = newClient;
+      Serial.println("Mobile App Connected");
+
+      if (sensorValid) {
+        sendMessage("Temperature: " + String(temperature, 1) + " C");
+
+        if (isHot) {
+          sendMessage("WARNING: HIGH TEMPERATURE!");
+        } else {
+          sendMessage("Room Temperature Normal");
+        }
+      }
+    }
+  }
+
+  // Read temperature every 2 seconds
+  if (millis() - previousReadTime >= readInterval) {
+    previousReadTime = millis();
+
+    float newTemperature = dht.readTemperature();
+
+    if (!isnan(newTemperature)) {
+      temperature = newTemperature;
+      sensorValid = true;
+
+      Serial.print("Temperature: ");
+      Serial.print(temperature);
+      Serial.println(" C");
+
+      isHot = (temperature > TEMP_LIMIT);
+
+      if (isHot) {
+        digitalWrite(GREEN_LED, LOW);
+        digitalWrite(RED_LED, HIGH);
+        digitalWrite(BUZZER, HIGH);
+      } else {
+        digitalWrite(GREEN_LED, HIGH);
+        digitalWrite(RED_LED, LOW);
+        digitalWrite(BUZZER, LOW);
+      }
+
+      // Send alert only when temperature status changes
+      if (isHot != previousHot) {
+        if (isHot) {
+          sendMessage("WARNING: HIGH TEMPERATURE!");
+        } else {
+          sendMessage("Room Temperature Normal");
+        }
+
+        previousHot = isHot;
+      }
+
+    } else {
+      Serial.println("DHT11 Reading Failed!");
+    }
+  }
+
+  // Receive commands from mobile app
+  while (client && client.connected() && client.available()) {
+
+    char incoming = client.read();
+
+    if (incoming == '\n' || incoming == '\r') {
+
+      receivedText.trim();
+      receivedText.toLowerCase();
+
+      if (receivedText == "fan_on") {
+        setFan(true);
+        sendMessage("Fan Activated");
+        Serial.println("Fan ON");
+      }
+
+      else if (receivedText == "fan_off") {
+        setFan(false);
+        sendMessage("Fan Deactivated");
+        Serial.println("Fan OFF");
+      }
+
+      else if (receivedText == "temp") {
+        if (sensorValid) {
+          sendMessage("Temperature: " + String(temperature, 1) + " C");
+        } else {
+          sendMessage("Temperature Sensor Error");
+        }
+      }
+
+      else if (receivedText.length() > 0) {
+        sendMessage("Invalid Command");
+      }
+
+      receivedText = "";
+    }
+
+    else {
+      if (receivedText.length() < 30) {
+        receivedText += incoming;
+      }
+    }
+  }
+}
