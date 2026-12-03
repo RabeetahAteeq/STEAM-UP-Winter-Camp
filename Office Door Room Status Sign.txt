@@ -1,0 +1,122 @@
+
+#include <WiFi.h>
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+
+// LCD Configuration
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+// WiFi Access Point
+const char* ssid = "ESP32_Serial";
+const char* password = "12345678";
+
+// TCP Server
+WiFiServer server(23);
+WiFiClient client;
+
+String receivedText = "";
+
+void setup() {
+
+  Serial.begin(115200);
+
+  // Initialize I2C LCD
+  Wire.begin(21, 22);
+  lcd.init();
+  lcd.backlight();
+
+  lcd.setCursor(0, 0);
+  lcd.print("ESP32 Starting");
+
+  // Start WiFi Access Point
+  WiFi.softAP(ssid, password);
+
+  // Get ESP32 IP Address
+  IPAddress IP = WiFi.softAPIP();
+
+  Serial.print("IP Address: ");
+  Serial.println(IP);
+
+  // Display IP on LCD
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("IP Address:");
+
+  lcd.setCursor(0, 1);
+  lcd.print(IP);
+
+  // Start TCP Server
+  server.begin();
+
+  delay(2000);
+
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("Waiting for");
+
+  lcd.setCursor(0, 1);
+  lcd.print("Mobile...");
+}
+
+void loop() {
+
+  // Accept mobile connection
+  if (!client || !client.connected()) {
+    client = server.available();
+  }
+
+  // Receive text from mobile
+  if (client && client.connected()) {
+
+    while (client.available()) {
+
+      char c = client.read();
+
+      // Detect end of message
+      if (c == '\n' || c == '\r') {
+
+        if (receivedText.length() > 0) {
+
+          // Find comma separator
+          int separator = receivedText.indexOf(',');
+
+          lcd.clear();
+
+          if (separator != -1) {
+
+            // Display first line
+            lcd.setCursor(0, 0);
+            lcd.print(receivedText.substring(0, separator));
+
+            // Display second line
+            lcd.setCursor(0, 1);
+            lcd.print(receivedText.substring(separator + 1));
+
+          }
+          else {
+
+            // If no comma, display on first line
+            lcd.setCursor(0, 0);
+            lcd.print(receivedText.substring(0, 16));
+
+          }
+
+          // Print received message on Serial Monitor
+          Serial.println(receivedText);
+
+          // Clear received message
+          receivedText = "";
+        }
+      }
+
+      else {
+
+        // Store maximum 32 characters
+        if (receivedText.length() < 32) {
+          receivedText += c;
+        }
+
+      }
+    }
+  }
+}
