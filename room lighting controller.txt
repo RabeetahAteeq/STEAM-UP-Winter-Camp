@@ -1,0 +1,139 @@
+
+#include <WiFi.h>
+
+// WiFi Access Point
+const char* ssid = "ESP32_Serial";
+const char* password = "12345678";
+
+// TCP Server
+WiFiServer server(23);
+WiFiClient client;
+
+// LED Pin Configuration
+#define WHITE_LED 25
+#define YELLOW_LED 26
+#define BLUE_LED 27
+
+String receivedText = "";
+
+void setup() {
+
+  Serial.begin(115200);
+
+  // Configure LED pins
+  pinMode(WHITE_LED, OUTPUT);
+  pinMode(YELLOW_LED, OUTPUT);
+  pinMode(BLUE_LED, OUTPUT);
+
+  // Initially turn OFF all LEDs
+  digitalWrite(WHITE_LED, LOW);
+  digitalWrite(YELLOW_LED, LOW);
+  digitalWrite(BLUE_LED, LOW);
+
+  // Start WiFi Access Point
+  WiFi.softAP(ssid, password);
+
+  // Get ESP32 IP Address
+  IPAddress IP = WiFi.softAPIP();
+
+  Serial.print("IP Address: ");
+  Serial.println(IP);
+
+  // Start TCP Server
+  server.begin();
+
+  Serial.println("----------------------------");
+  Serial.println("ROOM LIGHTING CONTROLLER");
+  Serial.println("----------------------------");
+  Serial.println("Study  = White LED");
+  Serial.println("Relax  = Yellow LED");
+  Serial.println("Night  = Blue LED");
+  Serial.println("OFF    = All LEDs OFF");
+  Serial.println("----------------------------");
+
+}
+
+void loop() {
+
+  // Accept mobile connection
+  if (!client || !client.connected()) {
+    client = server.available();
+  }
+
+  // Receive commands from mobile
+  if (client && client.connected()) {
+
+    while (client.available()) {
+
+      char c = client.read();
+
+      // Detect end of message
+      if (c == '\n' || c == '\r') {
+
+        if (receivedText.length() > 0) {
+
+          receivedText.trim();
+          receivedText.toLowerCase();
+
+          // STUDY MODE - WHITE LED
+          if (receivedText == "white") {
+
+            digitalWrite(WHITE_LED, HIGH);
+            digitalWrite(YELLOW_LED, LOW);
+            digitalWrite(BLUE_LED, LOW);
+
+            Serial.println("STUDY MODE: WHITE LED ON");
+          }
+
+          // RELAX MODE - YELLOW LED
+          else if (receivedText == "yellow") {
+
+            digitalWrite(WHITE_LED, LOW);
+            digitalWrite(YELLOW_LED, HIGH);
+            digitalWrite(BLUE_LED, LOW);
+
+            Serial.println("RELAX MODE: YELLOW LED ON");
+          }
+
+          // NIGHT MODE - BLUE LED
+          else if (receivedText == "blue") {
+
+            digitalWrite(WHITE_LED, LOW);
+            digitalWrite(YELLOW_LED, LOW);
+            digitalWrite(BLUE_LED, HIGH);
+
+            Serial.println("NIGHT MODE: BLUE LED ON");
+          }
+
+          // OFF MODE - ALL LEDs OFF
+          else if (receivedText == "off") {
+
+            digitalWrite(WHITE_LED, LOW);
+            digitalWrite(YELLOW_LED, LOW);
+            digitalWrite(BLUE_LED, LOW);
+
+            Serial.println("ALL LIGHTS OFF");
+          }
+
+          // INVALID COMMAND
+          else {
+
+            Serial.println("INVALID COMMAND");
+          }
+
+          // Clear received message
+          receivedText = "";
+        }
+      }
+
+      else {
+
+        // Store received characters
+        if (receivedText.length() < 20) {
+          receivedText += c;
+        }
+
+      }
+    }
+  }
+}
